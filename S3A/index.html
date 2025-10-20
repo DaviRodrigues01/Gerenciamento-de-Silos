@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Gerenciamento de Silos — S3A (Protótipo)</title>
+<style>
+    :root{
+        --bg:#f5f7fb;
+        --card:#ffffff;
+        --muted:#6b7280;
+        --accent:#1f6feb;
+        --danger:#ef4444;
+        --success:#10b981;
+        --warning:#f59e0b;
+        font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    }
+    body{background:var(--bg); margin:0; padding:28px; color:#0f172a;}
+    .app{max-width:1100px; margin:0 auto;}
+    header{display:flex; justify-content:space-between; align-items:center; margin-bottom:22px;}
+    h1{font-size:20px; margin:0;}
+    .sub{color:var(--muted); font-size:13px;}
+    .card{background:var(--card); border-radius:12px; padding:18px; box-shadow:0 6px 18px rgba(12,15,20,0.06);}
+    .grid{display:grid; grid-template-columns: 380px 1fr; gap:16px;}
+    .form-row{display:flex; gap:8px; margin-bottom:10px;}
+    input[type="text"], input[type="number"], select{
+        width:100%; padding:10px 12px; border-radius:8px; border:1px solid #e6e9ef; font-size:14px; background:#fff;
+    }
+    button{cursor:pointer; border:0; padding:10px 12px; border-radius:8px; font-weight:600;}
+    .btn-primary{background:var(--accent); color:#fff;}
+    .btn-ghost{background:transparent; color:var(--accent); border:1px solid rgba(31,111,235,0.12);}
+    .btn-danger{background:var(--danger); color:#fff;}
+    .small{font-size:13px; padding:6px 8px; border-radius:6px;}
+    table{width:100%; border-collapse:collapse; margin-top:6px;}
+    th, td{padding:10px 8px; text-align:left; font-size:14px; border-bottom:1px solid #eef2f7;}
+    th{color:var(--muted); font-weight:600; font-size:13px;}
+    .actions button{margin-right:6px;}
+    .progress-outer{height:12px; background:#eef2f5; border-radius:8px; overflow:hidden; width:180px;}
+    .progress-inner{height:100%; width:0%; background:var(--success); transition:width .4s;}
+    .muted{color:var(--muted); font-size:13px;}
+    .helper{font-size:12px; color:#475569;}
+    .modal-back{position:fixed; inset:0; background:rgba(10,12,18,0.45); display:flex; align-items:center; justify-content:center;}
+    .modal{width:520px; max-width:95%; background:#fff; border-radius:10px; padding:16px;}
+    .row-between{display:flex; justify-content:space-between; align-items:center;}
+    .tiny{font-size:12px; color:#334155;}
+    .controls{display:flex; gap:6px; align-items:center;}
+    .qty-controls button{padding:6px 8px; border-radius:8px; background:#f1f5f9; border:1px solid #e2e8f0;}
+    footer{margin-top:14px; display:flex; justify-content:flex-end; gap:8px;}
+    @media (max-width:900px){
+        .grid{grid-template-columns: 1fr; }
+    }
+</style>
+</head>
+<body>
+    <div class="app">
+        <header>
+            <div>
+                <h1>S3A — Gerenciamento de Silos</h1>
+                <div class="sub">Protótipo funcional — Desktop (HTML/CSS/JS)</div>
+            </div>
+        </header>
+
+        <div class="grid">
+            <div class="card">
+                <h3 style="margin:0 0 10px 0">Cadastrar novo silo</h3>
+                <div class="form-row">
+                    <input id="nome" type="text" placeholder="Nome do silo"/>
+                    <input id="capacidade" type="number" placeholder="Capacidade (em sacas)" min="1"/>
+                </div>
+                <div class="form-row">
+                    <input id="grao" type="text" placeholder="Tipo de grão (ex: Soja, Milho)" />
+                    <input id="local" type="text" placeholder="Localização (opcional)" />
+                </div>
+                <div class="form-row">
+                    <button id="btnAdd" class="btn-primary">+ Adicionar silo</button>
+                    <button id="btnReset" class="btn-ghost">Limpar</button>
+                </div>
+                <hr style="margin:12px 0; border:none; border-top:1px solid #eef2f7" />
+                <h4 style="margin:0 0 8px 0">Indicadores</h4>
+                <div style="display:flex; gap:10px; flex-wrap:wrap;">
+                    <div style="flex:1;" class="card" aria-hidden>
+                        <div class="tiny">Total de silos</div>
+                        <div style="font-size:20px; font-weight:700;" id="totalSilos">0</div>
+                    </div>
+                    <div style="flex:1;" class="card" aria-hidden>
+                        <div class="tiny">Capacidade total (sacas)</div>
+                        <div style="font-size:18px; font-weight:700;" id="capTotal">0</div>
+                    </div>
+                </div>
+            </div>
+            <div class="card">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                    <div>
+                        <strong>Lista de silos</strong>
+                        <div class="muted">Visualize e gerencie seus silos</div>
+                    </div>
+                    <div class="controls">
+                        <button id="btnSeed" class="small">Popular exemplo</button>
+                        <button id="btnExport" class="small">Exportar JSON</button>
+                    </div>
+                </div>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Nome</th>
+                            <th>Capacidade</th>
+                            <th>Armazenado</th>
+                            <th>Tipo</th>
+                            <th>Status</th>
+                            <th style="width:150px">Ações</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tbody">
+                    </tbody>
+                </table>
+                <div style="margin-top:12px;" class="muted">Dados persistidos no <code>localStorage</code> (chave: <code>s3a_silos</code>).</div>
+            </div>
+        </div>
+    </div>
+    <div id="modal" style="display:none;"></div>
+<script>
+const STORAGE_KEY = "s3a_silos";
+function readStorage(){
+    try{
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if(!raw) return [];
+        return JSON.parse(raw);
+    } catch(e){
+        console.error("Erro lendo storage", e);
+        return [];
+    }
+}
+function writeStorage(list){
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+}
+function uid(){ return String(Date.now()) + Math.random().toString(36).slice(2,7); }
+const tbody = document.getElementById("tbody");
+const totalSilosEl = document.getElementById("totalSilos");
+const capTotalEl = document.getElementById("capTotal");
+const nomeInput = document.getElementById("nome");
+const capInput = document.getElementById("capacidade");
+const graoInput = document.getElementById("grao");
+const localInput = document.getElementById("local");
+const btnAdd = document.getElementById("btnAdd");
+const btnReset = document.getElementById("btnReset");
+const btnSeed = document.getElementById("btnSeed");
+const btnExport = document.getElementById("btnExport");
+const modalRoot = document.getElementById("modal");
+let silos = readStorage();
+function formatNumber(n){ return Number(n).toLocaleString('pt-BR'); }
+function calcPercent(quantity, capacity){
+    const q = Number(quantity)||0;
+    const c = Number(capacity)||1;
+    if(c <= 0) return 0;
+    const p = (q / c) * 100;
+    if(p < 0) return 0;
+    if(p > 9999) return 100;
+    return Math.min(100, p);
+}
+function statusFromPercent(p){
+    if(p >= 90) return {text:"Crítico", color: "var(--danger)"};
+    if(p >= 70) return {text:"Alerta", color: "var(--warning)"};
+    return {text:"Ok", color: "var(--success)"};
+}
+function render(){
+    totalSilosEl.textContent = silos.length;
+    const totalCap = silos.reduce((s,it)=> s + (Number(it.capacidade)||0),0);
+    capTotalEl.textContent = formatNumber(totalCap);
+    tbody.innerHTML = "";
+    if(silos.length === 0){
+        const tr = document.createElement("tr");
+        tr.innerHTML = `<td colspan="6" style="text-align:center; padding:18px;"><span class="muted">Nenhum silo cadastrado ainda.</span></td>`;
+        tbody.appendChild(tr);
+        return;
+    }
+    silos.forEach(s => {
+        const percent = calcPercent(s.quantidade, s.capacidade);
+        const st = statusFromPercent(percent);
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+            <td>${escapeHtml(s.nome)}<div class="tiny" style="margin-top:6px;color:#475569">${escapeHtml(s.local||"—")}</div></td>
+            <td>${formatNumber(s.capacidade)} sacas</td>
+            <td>
+                <div style="display:flex; align-items:center; gap:8px;">
+                    <div class="progress-outer"><div class="progress-inner" style="width:${percent}%; background:${st.color}"></div></div>
+                    <div style="min-width:70px;">${formatNumber(s.quantidade)} sacas</div>
+                </div>
+            </td>
+            <td>${escapeHtml(s.grao||"—")}</td>
+            <td>${st.text}</td>
+            <td class="actions">
+                <button class="small" data-action="view" data-id="${s.id}">Detalhes</button>
+                <button class="small" data-action="edit" data-id="${s.id}">Editar</button>
+                <button class="small" data-action="del" data-id="${s.id}" style="background:#ffecec; border:1px solid #ffd1d1;">Excluir</button>
+            </td>
+        `;
+        tbody.appendChild(tr);
+    });
+}
+btnAdd.addEventListener("click", () => {
+    const nome = nomeInput.value.trim();
+    const capacidade = Number(capInput.value);
+    const grao = graoInput.value.trim();
+    const local = localInput.value.trim();
+    if(!nome) return alert("Informe um nome para o silo.");
+    if(!capacidade || capacidade <= 0) return alert("Informe capacidade válida (sacas).");
+    const novo = { id: uid(), nome, capacidade: Math.round(capacidade), quantidade: 0, grao, local, criadoEm: new Date().toISOString() };
+    silos.push(novo);
+    writeStorage(silos);
+    clearForm();
+    render();
+});
+btnReset.addEventListener("click", clearForm);
+btnSeed.addEventListener("click", () => {
+    if(confirm("Deseja popular a lista com exemplos? Isso irá sobrescrever dados atuais.")) {
+        silos = [
+            { id: uid(), nome:"Silo A - Norte", capacidade:12000, quantidade: 5600, grao:"Soja", local:"Setor Norte", criadoEm: new Date().toISOString() },
+            { id: uid(), nome:"Silo B - Leste", capacidade:8000, quantidade: 7000, grao:"Milho", local:"Setor Leste", criadoEm: new Date().toISOString() },
+            { id: uid(), nome:"Silo C - Oeste", capacidade:5000, quantidade: 250, grao:"Soja", local:"Setor Oeste", criadoEm: new Date().toISOString() },
+        ];
+        writeStorage(silos);
+        render();
+    }
+});
+btnExport.addEventListener("click", () => {
+    const dataStr = JSON.stringify(silos, null, 2);
+    const blob = new Blob([dataStr], {type:'application/json'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "silos_s3a_export.json";
+    a.click();
+    URL.revokeObjectURL(url);
+});
+tbody.addEventListener("click", (ev) => {
+    const btn = ev.target.closest('button');
+    if(!btn) return;
+    const action = btn.dataset.action;
+    const id = btn.dataset.id;
+    if(action === "view") openDetails(id);
+    if(action === "edit") openEdit(id);
+    if(action === "del") removeSilo(id);
+});
+function clearForm(){
+    nomeInput.value = "";
+    capInput.value = "";
+    graoInput.value = "";
+    localInput.value = "";
+}
+function removeSilo(id){
+    const s = silos.find(x => x.id === id);
+    if(!s) return;
+    if(!confirm(`Remover o silo "${s.nome}"? Esta ação não pode ser desfeita.`)) return;
+    silos = silos.filter(x => x.id !== id);
+    writeStorage(silos);
+    render();
+}
+function openDetails(id){
+    const s = silos.find(x => x.id === id);
+    if(!s) return;
+    const percent = calcPercent(s.quantidade, s.capacidade).toFixed(1);
+    modalRoot.innerHTML = `
+        <div class="modal-back" id="back">
+            <div class="modal card">
+                <div class="row-between">
+                    <div>
+                        <h3 style="margin:0">${escapeHtml(s.nome)}</h3>
+                        <div class="tiny">Criado em: ${new Date(s.criadoEm).toLocaleString()}</div>
+                    </div>
+                    <button id="closeModal" class="small">Fechar</button>
+                </div>
+                <hr style="margin:10px 0 14px 0;border:none;border-top:1px solid #eef2f7" />
+                <div style="display:flex; gap:12px;">
+                    <div style="flex:1;">
+                        <div class="tiny">Capacidade</div>
+                        <div style="font-weight:700">${formatNumber(s.capacidade)} sacas</div>
+                        <div class="tiny" style="margin-top:10px">Armazenado</div>
+                        <div style="font-weight:700">${formatNumber(s.quantidade)} sacas (${percent}%)</div>
+                        <div style="margin-top:10px;">
+                            <div class="progress-outer"><div class="progress-inner" style="width:${percent}%; background:${statusFromPercent(percent).color}"></div></div>
+                        </div>
+                    </div>
+                    <div style="width:260px;">
+                        <div class="tiny">Tipo de grão</div>
+                        <div style="font-weight:700">${escapeHtml(s.grao||"—")}</div>
+                        <div class="tiny" style="margin-top:10px">Localização</div>
+                        <div style="font-weight:700">${escapeHtml(s.local||"—")}</div>
+                        <div style="margin-top:12px">
+                            <div class="tiny">Ajustar quantidade (sacas)</div>
+                            <div style="display:flex; gap:6px; margin-top:6px;" class="qty-controls">
+                                <button id="dec10" class="small">-10</button>
+                                <button id="dec1" class="small">-1</button>
+                                <input id="manualQty" type="number" style="width:90px; padding:8px; border-radius:8px; border:1px solid #e6e9ef" value="0" />
+                                <button id="inc1" class="small">+1</button>
+                                <button id="inc10" class="small">+10</button>
+                            </div>
+                            <div style="margin-top:8px; display:flex; gap:8px;">
+                                <button id="applyQty" class="btn-primary">Aplicar ajuste</button>
+                                <button id="setZero" class="btn-ghost">Zerar</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    `;
+    modalRoot.style.display = "block";
+    document.getElementById("closeModal").addEventListener("click", closeModal);
+    document.getElementById("back").addEventListener("click", (e)=> { if(e.target.id === "back") closeModal(); });
+    function applyDelta(delta){
+        const idx = silos.findIndex(x=>x.id===id);
+        if(idx === -1) return;
+        const current = Number(silos[idx].quantidade)||0;
+        const cap = Number(silos[idx].capacidade)||1;
+        let nxt = current + Number(delta);
+        if(nxt < 0) nxt = 0;
+        if(nxt > cap) nxt = cap;
+        silos[idx].quantidade = Math.round(nxt);
+        writeStorage(silos);
+        render();
+        openDetails(id);
+    }
+    document.getElementById("dec10").addEventListener("click", ()=> applyDelta(-10));
+    document.getElementById("dec1").addEventListener("click", ()=> applyDelta(-1));
+    document.getElementById("inc1").addEventListener("click", ()=> applyDelta(1));
+    document.getElementById("inc10").addEventListener("click", ()=> applyDelta(10));
+    document.getElementById("applyQty").addEventListener("click", ()=>{
+        const manual = Number(document.getElementById("manualQty").value) || 0;
+        applyDelta(manual);
+    });
+    document.getElementById("setZero").addEventListener("click", ()=>{
+        if(!confirm("Zerar quantidade deste silo?")) return;
+        const idx = silos.findIndex(x=>x.id===id);
+        if(idx === -1) return;
+        silos[idx].quantity = 0;
+        silos[idx].quantidade = 0;
+        writeStorage(silos);
+        render();
+        closeModal();
+    });
+}
+function closeModal(){
+    modalRoot.style.display = "none";
+    modalRoot.innerHTML = "";
+}
+function openEdit(id){
+    const s = silos.find(x => x.id === id);
+    if(!s) return;
+    modalRoot.innerHTML = `
+        <div class="modal-back" id="back2">
+            <div class="modal card">
+                <div class="row-between">
+                    <div><h3 style="margin:0">Editar: ${escapeHtml(s.nome)}</h3><div class="tiny">ID: ${s.id}</div></div>
+                    <button id="closeEdit" class="small">Fechar</button>
+                </div>
+                <hr style="margin:10px 0 14px 0;border:none;border-top:1px solid #eef2f7" />
+                <div style="display:flex; flex-direction:column; gap:10px;">
+                    <input id="e_nome" type="text" value="${escapeAttr(s.nome)}" />
+                    <input id="e_cap" type="number" value="${escapeAttr(s.capacidade)}" />
+                    <input id="e_grao" type="text" value="${escapeAttr(s.grao||"")}" />
+                    <input id="e_local" type="text" value="${escapeAttr(s.local||"")}" />
+                </div>
+                <footer>
+                    <button id="delConfirm" class="btn-danger">Excluir Silo</button>
+                    <button id="saveEdit" class="btn-primary">Salvar</button>
+                </footer>
+            </div>
+        </div>
+    `;
+    modalRoot.style.display = "block";
+    document.getElementById("closeEdit").addEventListener("click", closeModal);
+    document.getElementById("back2").addEventListener("click", (e)=> { if(e.target.id === "back2") closeModal(); });
+    document.getElementById("saveEdit").addEventListener("click", ()=>{
+        const nome = document.getElementById("e_nome").value.trim();
+        const cap = Number(document.getElementById("e_cap").value);
+        const grao = document.getElementById("e_grao").value.trim();
+        const local = document.getElementById("e_local").value.trim();
+        if(!nome) return alert("Nome é obrigatório.");
+        if(!cap || cap <= 0) return alert("Capacidade inválida.");
+        const idx = silos.findIndex(x=>x.id===id);
+        if(idx === -1) return alert("Silo não encontrado.");
+        if(Number(silos[idx].quantidade) > cap){
+            if(!confirm("A capacidade informada é menor que a quantidade atual armazenada. Deseja ajustar a quantidade para caber na nova capacidade?")) return;
+            silos[idx].quantidade = cap;
+        }
+        silos[idx].nome = nome;
+        silos[idx].capacidade = Math.round(cap);
+        silos[idx].grao = grao;
+        silos[idx].local = local;
+        writeStorage(silos);
+        closeModal();
+        render();
+    });
+    document.getElementById("delConfirm").addEventListener("click", ()=>{
+        if(!confirm("Confirmar exclusão deste silo?")) return;
+        silos = silos.filter(x=>x.id !== id);
+        writeStorage(silos);
+        closeModal();
+        render();
+    });
+}
+function escapeHtml(str){
+    if(!str && str !== 0) return "";
+    return String(str).replace(/[&<>"']/g, function(ch){
+        return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[ch];
+    });
+}
+function escapeAttr(s){ return escapeHtml(s).replace(/"/g,'&quot;'); }
+render();
+</script>
+</body>
+</html>
